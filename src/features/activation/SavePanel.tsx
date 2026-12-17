@@ -172,6 +172,7 @@ export default function SavePanel({ token, info, onBlocked, onCancel, onLapsed }
     });
     abortRef.current = null;
     if (!res.ok) {
+      if (res.reason !== "aborted") console.warn("Descarga desde Drive:", res.reason, res.detail);
       setState(res.reason === "aborted" ? { kind: "idle" } : { kind: "failed", message: res.message, offerFallback: true });
       return;
     }

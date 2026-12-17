@@ -15,26 +15,36 @@ export function extractDriveFileId(url: string): string | null {
   return byQuery ? byQuery[1] : null;
 }
 
+type Reason = "offline" | "blocked" | "not_public" | "not_found" | "not_pdf" | "too_large" | "interrupted" | "aborted";
+
 export type DriveResult =
   | { ok: true; blob: Blob }
-  | {
-      ok: false;
-      reason: "offline" | "blocked" | "not_public" | "not_found" | "not_pdf" | "too_large" | "interrupted" | "aborted";
-      message: string;
-    };
+  // detail: motivo técnico que informa Google (solo sirve para diagnosticar desde el panel de administración)
+  | { ok: false; reason: Reason; message: string; detail?: string };
 
-const fail = (reason: Extract<DriveResult, { ok: false }>["reason"], message: string): DriveResult => ({
-  ok: false,
-  reason,
-  message
-});
+const fail = (reason: Reason, message: string, detail?: string): DriveResult => ({ ok: false, reason, message, detail });
 
-// Descarga directa desde Google Drive, sin credenciales privadas. Los navegadores suelen bloquear esta
-// descarga por CORS: cuando falla se informa con claridad y el cliente usa el respaldo (abrir Drive y elegir el PDF).
+type GoogleError = {
+  error?: { status?: string; errors?: { reason?: string }[]; details?: { reason?: string }[] };
+};
+
+// Extrae el motivo técnico de una respuesta de error de la API de Google.
+async function googleReason(res: Response): Promise<string | undefined> {
+  try {
+    const j = (await res.json()) as GoogleError;
+    return j.error?.details?.find((d) => d.reason)?.reason ?? j.error?.errors?.[0]?.reason ?? j.error?.status;
+  } catch {
+    return undefined;
+  }
+}
+
+// Descarga directa desde Google Drive, sin credenciales privadas. Con una clave pública de navegador (restringida
+// a tu sitio y a la API de Drive) la API de Drive permite descargar archivos compartidos con «cualquier persona con el
+// enlace». Sin clave, los navegadores suelen bloquear la descarga (CORS) y el cliente usa el respaldo manual.
 export async function downloadFromDrive(
   fileId: string,
   opts: {
-    apiKey?: string; // clave pública de navegador (opcional), restringida por dominio
+    apiKey?: string;
     signal?: AbortSignal;
     onProgress?: (received: number, total: number | null) => void;
     maxBytes?: number;
@@ -55,22 +65,27 @@ export async function downloadFromDrive(
   urls.push(`https://drive.usercontent.google.com/download?id=${id}&export=download&confirm=t`);
 
   let lastHttp: number | null = null;
+  let detail: string | undefined;
   for (const url of urls) {
+    const viaApi = url.includes("googleapis.com");
     let res: Response;
     try {
       res = await fetch(url, { signal: opts.signal, credentials: "omit", redirect: "follow" });
     } catch {
       if (opts.signal?.aborted) return fail("aborted", "Descarga cancelada.");
+      if (viaApi) detail = "network";
       continue; // bloqueo CORS o error de red: se prueba la siguiente vía
     }
     if (!res.ok) {
       lastHttp = res.status;
+      if (viaApi) detail = await googleReason(res);
       continue;
     }
     if ((res.headers.get("content-type") ?? "").includes("text/html")) {
       return fail(
         "not_pdf",
-        "Google Drive devolvió una página en lugar del archivo (puede ser un archivo grande o no estar compartido públicamente)."
+        "Google Drive devolvió una página en lugar del archivo (puede ser un archivo grande o no estar compartido públicamente).",
+        "html"
       );
     }
     const total = Number(res.headers.get("content-length")) || null;
@@ -99,7 +114,7 @@ export async function downloadFromDrive(
       }
       const blob = new Blob(chunks as BlobPart[], { type: "application/pdf" });
       const check = await validatePdf(blob, max);
-      if (!check.ok) return fail(check.reason === "too_large" ? "too_large" : "not_pdf", check.message);
+      if (!check.ok) return fail(check.reason === "too_large" ? "too_large" : "not_pdf", check.message, check.reason);
       return { ok: true, blob };
     } catch {
       if (opts.signal?.aborted) return fail("aborted", "Descarga cancelada.");
@@ -107,9 +122,9 @@ export async function downloadFromDrive(
     }
   }
 
-  if (lastHttp === 404) return fail("not_found", "No se encontró el archivo en Google Drive.");
-  if (lastHttp === 403 || lastHttp === 401) {
-    return fail("not_public", "Google Drive no permite descargar este archivo directamente desde la aplicación.");
+  if (lastHttp === 404) return fail("not_found", "No se encontró el archivo en Google Drive.", detail ?? "notFound");
+  if (lastHttp === 403 || lastHttp === 401 || lastHttp === 400) {
+    return fail("not_public", "Google Drive no permite descargar este archivo directamente desde la aplicación.", detail ?? "forbidden");
   }
-  return fail("blocked", "Google Drive no permite la descarga directa desde la aplicación en este navegador.");
+  return fail("blocked", "Google Drive no permite la descarga directa desde la aplicación en este navegador.", detail);
 }

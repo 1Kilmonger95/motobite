@@ -7,6 +7,7 @@ import type { Chip, DeviceRow, TokenRow } from "../../lib/types";
 import { Badge, ErrorBox, Spinner } from "../../components/ui";
 import ChipForm from "./ChipForm";
 import ActivationPanel from "./ActivationPanel";
+import DriveTest from "./DriveTest";
 
 export default function ChipDetail() {
   const { id } = useParams();
@@ -131,6 +132,8 @@ export default function ChipDetail() {
               </>
             )}
           </div>
+
+          <DriveTest chip={chip} />
 
           <ActivationPanel chip={chip} tokens={tokens} onChanged={refreshTokens} />
 
