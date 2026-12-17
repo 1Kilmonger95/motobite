@@ -15,6 +15,7 @@ import { ClientShell } from "./ClientShell";
 import SavePanel from "./SavePanel";
 import IosGuide from "./IosGuide";
 import { isIosBrowserTab } from "../../lib/platform";
+import type { DeliveryMode } from "../../lib/types";
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
@@ -22,7 +23,7 @@ type View =
   | { kind: "loading" }
   | { kind: "error"; message: string }
   | { kind: "blocked"; reason: BlockedReason }
-  | { kind: "ready"; name: string; description: string; expiresAt: string }
+  | { kind: "ready"; name: string; description: string; expiresAt: string; mode: DeliveryMode; slotsLeft: number; onlineAvailable: boolean; full: boolean }
   | { kind: "reserving" }
   | { kind: "reserved"; info: ReserveOk }
   | { kind: "lapsed" }
@@ -44,7 +45,7 @@ const BLOCKED: Record<BlockedReason, { title: string; body: string }> = {
   },
   consumed: {
     title: "Enlace ya utilizado",
-    body: "Este documento ya fue activado. Si cambiaste de teléfono o perdiste tus datos, pide una nueva activación."
+    body: "Este documento ya alcanzó el máximo de teléfonos permitidos. Si cambiaste de teléfono o perdiste tus datos, pide a quien te lo entregó que libere un cupo o genere una nueva activación."
   },
   chip_inactive: {
     title: "Documento no disponible",
@@ -63,6 +64,7 @@ export default function ActivationPage() {
   const [view, setView] = useState<View>({ kind: "loading" });
   const needsIosGuide = isIosBrowserTab();
   const [ackSafari, setAckSafari] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!TOKEN_RE.test(token)) {
@@ -115,8 +117,20 @@ export default function ActivationPage() {
       setView({ kind: "blocked", reason: s.reason });
     } else if (!s.chipActive) {
       setView({ kind: "blocked", reason: "chip_inactive" });
+    } else if (s.mode === "online") {
+      // Solo lectura en línea: se abre directamente, sin guardar nada.
+      navigate(`/view/${token}`, { replace: true });
     } else {
-      setView({ kind: "ready", name: s.name, description: s.description, expiresAt: s.expiresAt });
+      setView({
+        kind: "ready",
+        name: s.name,
+        description: s.description,
+        expiresAt: s.expiresAt,
+        mode: s.mode,
+        slotsLeft: s.slotsLeft,
+        onlineAvailable: s.onlineAvailable,
+        full: s.full
+      });
     }
   }, [token, activationKey, navigate]);
 
@@ -159,11 +173,19 @@ export default function ActivationPage() {
     if (r.ok) {
       saveReservation(token, r.reservationId);
       setView({ kind: "reserved", info: r });
+    } else if (r.code === "online_only") {
+      navigate(`/view/${token}`, { replace: true });
     } else if (r.code === "error") {
       setView({ kind: "error", message: r.message ?? "Ocurrió un error inesperado." });
     } else {
       setView({ kind: "blocked", reason: r.code });
     }
+  }
+
+  // Guardar en el teléfono; en iPhone/Safari primero se muestra la guía de instalación.
+  function onSave() {
+    if (needsIosGuide && !ackSafari) setGuideOpen(true);
+    else void start();
   }
 
   const cancel = useCallback(
@@ -247,26 +269,65 @@ export default function ActivationPage() {
       {view.kind === "ready" && (
         <>
           <div className="card space-y-2">
-            <Badge className={STATUS_STYLE.pending}>Pendiente de activación</Badge>
+            <Badge className={view.full ? "bg-slate-200 text-slate-700" : STATUS_STYLE.pending}>
+              {view.full ? "Cupos completos" : "Pendiente de activación"}
+            </Badge>
             <h1 className="text-2xl font-bold">{view.name}</h1>
             {view.description && <p className="text-slate-600">{view.description}</p>}
             <p className="text-xs text-slate-500">Este enlace vence: {formatDate(view.expiresAt)}</p>
           </div>
-          {needsIosGuide && !ackSafari ? (
-            <IosGuide onContinue={() => setAckSafari(true)} />
-          ) : (
-          <div className="card space-y-3">
-            <h2 className="font-semibold">Guarda tu documento en este teléfono</h2>
-            <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-600">
-              <li>Pulsa «Comenzar» y elige cómo guardarlo.</li>
-              <li>MotoBite guarda el PDF dentro de tu teléfono y comprueba que quedó completo.</li>
-              <li>Después podrás abrirlo siempre, incluso sin Internet.</li>
-            </ol>
-            <button type="button" className="btn btn-primary min-h-[56px] w-full text-base" onClick={() => void start()}>
-              Comenzar
-            </button>
-          </div>
-          )}
+
+          {view.mode === "offline" &&
+            (needsIosGuide && !ackSafari ? (
+              <IosGuide onContinue={() => setAckSafari(true)} />
+            ) : (
+              <div className="card space-y-3">
+                <h2 className="font-semibold">Guarda tu documento en este teléfono</h2>
+                <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-600">
+                  <li>Pulsa «Comenzar» y elige cómo guardarlo.</li>
+                  <li>MotoBite guarda el PDF dentro de tu teléfono y comprueba que quedó completo.</li>
+                  <li>Después podrás abrirlo siempre, incluso sin Internet.</li>
+                </ol>
+                <button type="button" className="btn btn-primary min-h-[56px] w-full text-base" onClick={() => void start()}>
+                  Comenzar
+                </button>
+              </div>
+            ))}
+
+          {view.mode === "both" &&
+            (guideOpen && needsIosGuide && !ackSafari ? (
+              <IosGuide
+                onContinue={() => {
+                  setAckSafari(true);
+                  setGuideOpen(false);
+                  void start();
+                }}
+              />
+            ) : (
+              <div className="card space-y-3">
+                <h2 className="font-semibold">¿Cómo quieres abrir tu documento?</h2>
+                {!view.full ? (
+                  <>
+                    <button type="button" className="btn btn-primary min-h-[56px] w-full text-base" onClick={onSave}>
+                      Guardar en este teléfono (sin conexión)
+                    </button>
+                    <p className="-mt-1 text-xs text-slate-500">Queda guardado en tu teléfono y lo abres siempre, incluso sin Internet.</p>
+                  </>
+                ) : (
+                  <p className="text-sm text-slate-600">
+                    Este documento ya ocupó el máximo de teléfonos para guardarlo. Puedes leerlo en línea, o pedir que liberen un cupo.
+                  </p>
+                )}
+                {view.onlineAvailable && (
+                  <>
+                    <Link to={`/view/${token}`} className={`btn min-h-[56px] w-full text-base ${view.full ? "btn-primary" : "btn-secondary"}`}>
+                      Abrir en línea (sin guardar)
+                    </Link>
+                    <p className="-mt-1 text-xs text-slate-500">No se guarda en tu teléfono y necesita Internet cada vez.</p>
+                  </>
+                )}
+              </div>
+            ))}
         </>
       )}
 

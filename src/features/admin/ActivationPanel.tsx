@@ -12,7 +12,8 @@ const EXPIRY_OPTIONS = [
   { label: "3 días", hours: 72 },
   { label: "7 días", hours: 168 },
   { label: "30 días", hours: 720 },
-  { label: "90 días", hours: 2160 }
+  { label: "90 días", hours: 2160 },
+  { label: "Sin vencimiento (10 años)", hours: 87600 }
 ];
 
 type Props = {
@@ -154,6 +155,11 @@ export default function ActivationPanel({ chip, tokens, onChanged }: Props) {
               <option key={o.hours} value={o.hours}>{o.label}</option>
             ))}
           </select>
+          {(chip.max_devices > 1 || chip.delivery_mode !== "offline") && (
+            <p className="mt-1 text-xs text-slate-500">
+              Este chip admite varios teléfonos o lectura en línea: conviene «Sin vencimiento» para no tener que regrabarlo.
+            </p>
+          )}
         </div>
         <button type="button" className="btn btn-primary min-h-[52px] w-full text-base" onClick={() => void issue(true)}
           disabled={busy || !chip.active || !nfcOk}>

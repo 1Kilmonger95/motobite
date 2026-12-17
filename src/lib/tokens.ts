@@ -43,6 +43,16 @@ export async function revokeToken(tokenId: string): Promise<{ ok: true } | { ok:
   return { ok: true };
 }
 
+// Libera el cupo de un teléfono: otro teléfono podrá activar con el mismo chip.
+export async function releaseDevice(deviceId: string): Promise<{ ok: true; reopened: boolean } | { ok: false; error: string }> {
+  const res = await call({ action: "release_device", device_id: deviceId });
+  if (!res.ok) return res;
+  if (res.data.ok !== true) {
+    return { ok: false, error: res.data.code === "already_released" ? "Ese cupo ya estaba liberado." : "No se pudo liberar el cupo." };
+  }
+  return { ok: true, reopened: res.data.link_reopened === true };
+}
+
 // Los enlaces usan el fragmento (#) para que el token no viaje al servidor de hosting.
 export function activationUrl(token: string): string {
   return `${window.location.origin}${import.meta.env.BASE_URL}#/a/${token}`;

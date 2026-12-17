@@ -17,6 +17,7 @@ import PwaStatus from "./components/PwaStatus";
 
 const ViewerPage = lazy(() => import("./features/library/ViewerPage"));
 const ScanPage = lazy(() => import("./features/scan/ScanPage"));
+const OnlineViewerPage = lazy(() => import("./features/online/OnlineViewerPage"));
 
 export default function App() {
   return (
@@ -41,6 +42,7 @@ export default function App() {
           <Route path="settings" element={<Settings />} />
         </Route>
         <Route path="/a/:token" element={<ActivationPage />} />
+        <Route path="/view/:token" element={<Suspense fallback={<Spinner />}><OnlineViewerPage /></Suspense>} />
         <Route path="/scan" element={<Suspense fallback={<Spinner />}><ScanPage /></Suspense>} />
         <Route path="/library" element={<LibraryPage />} />
         <Route path="/library/:id" element={<Suspense fallback={<Spinner />}><ViewerPage /></Suspense>} />

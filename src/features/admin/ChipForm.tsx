@@ -2,7 +2,8 @@ import { useMemo, useState, type FormEvent } from "react";
 import { supabase } from "../../lib/supabase";
 import { extractDriveFileId, isDriveUrl } from "../../lib/drive";
 import { friendlyError } from "../../lib/errors";
-import type { Chip } from "../../lib/types";
+import type { Chip, DeliveryMode } from "../../lib/types";
+import { MODE_HELP, MODE_LABEL } from "../../lib/modes";
 import { ErrorBox } from "../../components/ui";
 
 type Props = {
@@ -15,6 +16,8 @@ export default function ChipForm({ initial, onSaved, onCancel }: Props) {
   const [name, setName] = useState(initial?.name ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [driveUrl, setDriveUrl] = useState(initial?.drive_url ?? "");
+  const [mode, setMode] = useState<DeliveryMode>(initial?.delivery_mode ?? "offline");
+  const [maxDevices, setMaxDevices] = useState(initial?.max_devices ?? 1);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -31,7 +34,9 @@ export default function ChipForm({ initial, onSaved, onCancel }: Props) {
       name: name.trim(),
       description: description.trim(),
       drive_url: driveUrl.trim(),
-      drive_file_id: fileId
+      drive_file_id: fileId,
+      delivery_mode: mode,
+      max_devices: mode === "online" ? 1 : maxDevices
     };
 
     setSaving(true);
@@ -74,6 +79,29 @@ export default function ChipForm({ initial, onSaved, onCancel }: Props) {
           </p>
         )}
       </div>
+      <div>
+        <label className="label" htmlFor="mode">Cómo recibe el cliente el documento</label>
+        <select id="mode" className="input" value={mode} onChange={(e) => setMode(e.target.value as DeliveryMode)}>
+          {(Object.keys(MODE_LABEL) as DeliveryMode[]).map((m) => (
+            <option key={m} value={m}>{MODE_LABEL[m]}</option>
+          ))}
+        </select>
+        <p className="mt-1 text-xs text-slate-500">{MODE_HELP[mode]}</p>
+      </div>
+      {mode !== "online" && (
+        <div>
+          <label className="label" htmlFor="maxdev">Teléfonos permitidos por enlace</label>
+          <select id="maxdev" className="input" value={maxDevices} onChange={(e) => setMaxDevices(Number(e.target.value))}>
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+              <option key={n} value={n}>{n} {n === 1 ? "teléfono" : "teléfonos"}</option>
+            ))}
+          </select>
+          <p className="mt-1 text-xs text-slate-500">
+            Para cambiar de teléfono sin regrabar el chip, usa «Liberar cupo» en el detalle del chip. Con varios teléfonos
+            conviene un enlace «Sin vencimiento».
+          </p>
+        </div>
+      )}
       <ErrorBox message={error} />
       <div className="flex flex-wrap gap-3">
         <button type="submit" className="btn btn-primary" disabled={saving}>

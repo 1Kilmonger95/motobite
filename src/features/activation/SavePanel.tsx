@@ -103,7 +103,7 @@ export default function SavePanel({ token, info, onBlocked, onCancel, onLapsed }
           r = await send();
         } else if (again.code !== "error") {
           await deleteDocument(docId);
-          onBlocked(again.code);
+          onBlocked(again.code === "online_only" ? "chip_inactive" : again.code);
           return;
         }
       }

@@ -23,7 +23,7 @@ function json(body: unknown, status = 200): Response {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
-const PUBLIC_ACTIONS = new Set(["status", "reserve", "release", "confirm"]);
+const PUBLIC_ACTIONS = new Set(["status", "reserve", "release", "confirm", "view"]);
 const RESERVATION_SECONDS = 900;
 // Límites por minuto. Las redes móviles comparten IP entre muchos clientes, por eso el límite por IP es amplio
 // y el protector principal es el límite por enlace.
@@ -80,6 +80,11 @@ async function handlePublic(db: Db, req: Request, body: Record<string, unknown>)
       const { data, error } = await db.rpc("get_activation_status", { p_token_hash: tokenHash });
       return rpcResponse(data, error);
     }
+    case "view": {
+      // Lectura en línea (sin guardar): devuelve el archivo de Drive si el chip lo permite y el enlace está vigente.
+      const { data, error } = await db.rpc("open_online", { p_token_hash: tokenHash });
+      return rpcResponse(data, error);
+    }
     case "reserve": {
       const { data, error } = await db.rpc("reserve_activation", {
         p_token_hash: tokenHash,
@@ -131,7 +136,7 @@ async function handleAdmin(db: Db, req: Request, body: Record<string, unknown>):
   if (body.action === "issue") {
     const chipId = String(body.chip_id ?? "");
     const hours = Number(body.expires_in_hours);
-    if (!UUID.test(chipId) || !Number.isInteger(hours) || hours < 1 || hours > 8760) {
+    if (!UUID.test(chipId) || !Number.isInteger(hours) || hours < 1 || hours > 87600) {
       return json({ error: "invalid_input" }, 400);
     }
     // 256 bits de un generador criptográficamente seguro. Solo se guarda su SHA-256.
@@ -163,6 +168,18 @@ async function handleAdmin(db: Db, req: Request, body: Record<string, unknown>):
       return json({ error: "server_error" }, 500);
     }
     return json({ revoked: data === true });
+  }
+
+  if (body.action === "release_device") {
+    // Libera el cupo de un teléfono: otro teléfono podrá activar con el mismo chip.
+    const deviceId = String(body.device_id ?? "");
+    if (!UUID.test(deviceId)) return json({ error: "invalid_input" }, 400);
+    const { data, error } = await db.rpc("release_device", { p_device_id: deviceId });
+    if (error) {
+      console.error("rpc_error", error.message);
+      return json({ error: "server_error" }, 500);
+    }
+    return json(data);
   }
 
   return json({ error: "invalid_input" }, 400);

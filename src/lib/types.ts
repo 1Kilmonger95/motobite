@@ -1,3 +1,5 @@
+export type DeliveryMode = "offline" | "online" | "both";
+
 export type Chip = {
   id: string;
   name: string;
@@ -5,6 +7,8 @@ export type Chip = {
   drive_url: string;
   drive_file_id: string | null;
   active: boolean;
+  delivery_mode: DeliveryMode;
+  max_devices: number;
   created_at: string;
   updated_at: string;
 };
