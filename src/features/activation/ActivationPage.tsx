@@ -15,6 +15,7 @@ import { ClientShell } from "./ClientShell";
 import SavePanel from "./SavePanel";
 import IosGuide from "./IosGuide";
 import { isIosBrowserTab } from "../../lib/platform";
+import { planOpen } from "../../lib/connection";
 import type { DeliveryMode } from "../../lib/types";
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -73,23 +74,25 @@ export default function ActivationPage() {
     }
     setView({ kind: "loading" });
 
-    // 1) ¿Este teléfono ya tiene el documento de este enlace? Se abre directo, con o sin Internet.
+    // 1) ¿Este teléfono ya tiene el documento de este enlace? Se abre guardado, con o sin Internet.
+    let local: Awaited<ReturnType<typeof findActiveByActivation>>;
     try {
-      const local = await findActiveByActivation(activationKey);
-      if (local) {
-        if (await quickCheck(local.id)) {
-          navigate(`/library/${local.id}`, { replace: true });
-          return;
-        }
-        setView({ kind: "damaged" });
-        return;
-      }
+      local = await findActiveByActivation(activationKey);
     } catch {
-      /* sin almacenamiento disponible: se continúa con el flujo normal */
+      local = undefined; // sin almacenamiento disponible: se continúa con el flujo normal
+    }
+    const plan = planOpen({ hasLocal: !!local, online: navigator.onLine });
+    if (plan === "open-local" && local) {
+      if (await quickCheck(local.id)) {
+        navigate(`/library/${local.id}`, { replace: true });
+      } else {
+        setView({ kind: "damaged" });
+      }
+      return;
     }
 
-    // 2) Sin documento local y sin conexión: no se puede activar por primera vez.
-    if (!navigator.onLine) {
+    // 2) Sin documento guardado y sin conexión: no se puede abrir (ni guardar ni leer en línea).
+    if (plan === "need-internet") {
       setView({ kind: "offline" });
       return;
     }
@@ -109,6 +112,7 @@ export default function ActivationPage() {
       clearReservation(token);
     }
 
+    let plan2: ReturnType<typeof planOpen>;
     const s = await getStatus(token);
     if (s.kind === "error") {
       setView({ kind: "error", message: s.message });
@@ -117,9 +121,13 @@ export default function ActivationPage() {
       setView({ kind: "blocked", reason: s.reason });
     } else if (!s.chipActive) {
       setView({ kind: "blocked", reason: "chip_inactive" });
-    } else if (s.mode === "online") {
-      // Solo lectura en línea: se abre directamente, sin guardar nada.
-      navigate(`/view/${token}`, { replace: true });
+    } else if (
+      (plan2 = planOpen({ hasLocal: false, online: true, mode: s.mode, slotsLeft: s.slotsLeft, onlineAvailable: s.onlineAvailable })) === "open-online"
+    ) {
+      // Chip «solo en línea», o «ambas» y este teléfono no tiene cupo: se abre en línea automáticamente.
+      navigate(`/view/${token}`, { replace: true, state: { reason: s.mode === "both" ? "no-slot" : "online-chip" } });
+    } else if (plan2 === "blocked") {
+      setView({ kind: "blocked", reason: "consumed" });
     } else {
       setView({
         kind: "ready",
@@ -229,7 +237,7 @@ export default function ActivationPage() {
         <div className="card space-y-3 text-center">
           <h1 className="text-xl font-bold">Sin conexión</h1>
           <p className="text-slate-600">
-            Este documento todavía no está activado en este teléfono y, para activarlo por primera vez, necesitas Internet.
+            Este teléfono todavía no tiene este documento guardado. Para abrirlo (guardarlo o leerlo en línea) necesitas Internet.
             Se reintentará solo cuando vuelva la conexión.
           </p>
           <button type="button" className="btn btn-primary w-full" onClick={() => void load()}>Reintentar</button>

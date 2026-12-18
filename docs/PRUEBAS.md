@@ -32,6 +32,7 @@ Leyenda: ✅ verificado automáticamente · 👤 lo confirmas tú en tu disposit
 - Modos de entrega (SQL, `test_modes.sql`): varios teléfonos por enlace, consumo al llenarse, liberar cupo (reabre el enlace), idempotencia, un enlace viejo no revive, lectura en línea sin consumir, permisos.
 - Modos de entrega (función + base real): `view`, `release_device` (solo administrador), `online_only`, `offline_only`.
 - Modos de entrega (Chromium, servidor y Google simulados): opciones «ambas», lectura en línea (sin guardar ni «Descargar copia»), solo en línea abre directo, cupos llenos, respaldo con visor de Drive, guardar desde Drive, formulario del panel, «Liberar cupo», grabar chip NFC, reabrir documento guardado.
+- Regla de apertura (`planOpen`): 11 combinaciones (copia guardada, Internet, modo, cupos) y, en Chromium, «ambas» sin cupo abre en línea con aviso, y sin Internet avisa y reintenta solo al volver la conexión.
 
 ## Pruebas que solo puedes hacer tú (hardware)
 1. ⏳ Grabar un chip desde el panel (Chrome en Android, NFC activado) y pulsar «Verificar chip».
@@ -44,7 +45,8 @@ Leyenda: ✅ verificado automáticamente · 👤 lo confirmas tú en tu disposit
 8. ⏳ Imprimir la tarjeta con QR en papel y escanearla.
 9. ⏳ Con el documento ya activado, tocar el chip o escanear el QR otra vez, con Internet y en modo avión: debe abrir el documento directamente.
 10. ⏳ Modos: crea un chip «Ambas» con 2 teléfonos y comprueba guardar en un teléfono, leer en línea en otro, «Liberar cupo» y reactivar en un tercero; y un chip «Solo en línea» abierto desde dos teléfonos.
-11. ⏳ Actualización: tras publicar una versión nueva debe aparecer «Hay una versión nueva de MotoBite» con el botón Actualizar.
+11. ⏳ Teléfono sin cupo: con el chip «Ambas» y los cupos llenos, toca el chip desde otro teléfono con Internet (debe abrir en línea con el aviso) y luego sin Internet (debe avisar que hace falta conexión).
+12. ⏳ Actualización: tras publicar una versión nueva debe aparecer «Hay una versión nueva de MotoBite» con el botón Actualizar.
 
 ## Limitaciones de la prueba automática
 - No se probó en Safari/iOS, con chips físicos ni con la cámara o la impresora de un teléfono real: se usaron un lector NFC simulado y una cámara simulada.

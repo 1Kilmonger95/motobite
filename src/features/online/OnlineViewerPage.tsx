@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { openOnline } from "../../lib/activation";
 import { downloadFromDrive } from "../../lib/drive";
+import { findActiveByActivation, quickCheck } from "../../lib/idb";
 import { Spinner } from "../../components/ui";
 import { ClientShell } from "../activation/ClientShell";
 import PdfView from "../library/PdfView";
@@ -21,16 +22,21 @@ const BLOCKED: Record<string, { title: string; body: string }> = {
   chip_inactive: { title: "Documento no disponible", body: "Este documento está desactivado temporalmente. Contacta a quien te lo entregó." }
 };
 
-const Banner = (
-  <p className="rounded-lg bg-white/10 px-3 py-2 text-xs">
-    Lectura en línea: este documento no se guarda en tu teléfono y necesita Internet cada vez que lo abras.
-  </p>
-);
+function banner(reason: string | undefined) {
+  return (
+    <p className="rounded-lg bg-white/10 px-3 py-2 text-xs">
+      {reason === "no-slot"
+        ? "Este teléfono no tiene cupo para guardar el documento, así que se abre en línea. No se guarda y necesita Internet cada vez."
+        : "Lectura en línea: este documento no se guarda en tu teléfono y necesita Internet cada vez que lo abras."}
+    </p>
+  );
+}
 
 // Lectura en línea (sin guardar): el PDF se descarga a la memoria del navegador y se muestra; no se escribe en el teléfono.
 export default function OnlineViewerPage() {
   const { token = "" } = useParams();
   const navigate = useNavigate();
+  const reason = (useLocation().state as { reason?: string } | null)?.reason;
   const [state, setState] = useState<State>({ kind: "loading", progress: null });
   const [attempt, setAttempt] = useState(0);
 
@@ -42,11 +48,21 @@ export default function OnlineViewerPage() {
     };
     (async () => {
       if (!TOKEN_RE.test(token)) return set({ kind: "blocked", ...BLOCKED.not_found });
+      // Si este teléfono ya tiene el documento guardado, se abre guardado (con o sin Internet).
+      try {
+        const local = await findActiveByActivation(token.slice(0, 16));
+        if (local && (await quickCheck(local.id))) {
+          navigate(`/library/${local.id}`, { replace: true });
+          return;
+        }
+      } catch {
+        /* sin almacenamiento: se sigue en línea */
+      }
       if (!navigator.onLine) {
         return set({
           kind: "blocked",
           title: "Sin conexión",
-          body: "Este documento se lee en línea: conéctate a Internet e inténtalo de nuevo.",
+          body: "Este documento se lee en línea: conéctate a Internet e inténtalo de nuevo. Si lo guardaste en este teléfono, ábrelo desde Mis documentos.",
           retry: true
         });
       }
@@ -83,8 +99,23 @@ export default function OnlineViewerPage() {
     };
   }, [token, navigate, attempt]);
 
+  // Si la conexión vuelve mientras se muestra el aviso, se reintenta solo.
+  const retryable = state.kind === "blocked" && !!state.retry;
+  useEffect(() => {
+    if (!retryable) return;
+    let timer = 0;
+    const onOnline = () => {
+      timer = window.setTimeout(() => setAttempt((n) => n + 1), 800);
+    };
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.clearTimeout(timer);
+    };
+  }, [retryable]);
+
   if (state.kind === "pdf") {
-    return <PdfView blob={state.blob} title={state.name} backTo="/library" backLabel="← Mis documentos" allowDownload={false} banner={Banner} />;
+    return <PdfView blob={state.blob} title={state.name} backTo="/library" backLabel="← Mis documentos" allowDownload={false} banner={banner(reason)} />;
   }
 
   if (state.kind === "frame") {
@@ -96,7 +127,7 @@ export default function OnlineViewerPage() {
             <span className="truncate text-sm font-semibold">{state.name}</span>
             <span className="w-4" />
           </div>
-          {Banner}
+          {banner(reason)}
         </header>
         <iframe title={state.name} src={state.src} className="w-full flex-1" style={{ minHeight: "80vh" }} allow="fullscreen" referrerPolicy="no-referrer" />
       </div>

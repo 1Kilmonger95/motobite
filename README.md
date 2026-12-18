@@ -19,6 +19,12 @@ Cada chip tiene un modo, que se elige al registrarlo o editarlo:
 - **Solo lectura en línea:** el PDF se lee desde Drive y no se guarda; el enlace no se consume y se corta revocándolo.
 - **Ambas:** el cliente elige entre guardarlo o leerlo en línea.
 
+### Cómo se abre el documento (chip o QR)
+1. Si el teléfono **ya lo tiene guardado**: se abre guardado, con o sin Internet (sin consultar al servidor).
+2. Si no lo tiene y **no hay Internet**: avisa que hace falta conexión y reintenta solo al volver.
+3. Si no lo tiene y **hay Internet**: «solo en línea» lo abre en línea; «ambas» deja elegir si quedan cupos y lo abre en línea si el teléfono no tiene cupo; «guardar» lo guarda si quedan cupos.
+La regla está en `src/lib/connection.ts` (`planOpen`).
+
 ## Puesta en marcha
 **Supabase**
 1. SQL Editor: ejecutar en orden `supabase/migrations/001`, `002`, `003` (con tu correo), `004` y `005`. Después, cada archivo de `supabase/tests/` debe terminar con el error «PRUEBAS OK».
